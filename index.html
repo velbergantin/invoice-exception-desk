@@ -130,7 +130,7 @@ tr.note > td { padding: 14px 16px 18px 3.5rem; background: var(--paper); border-
 .note h3 { margin: 0 0 6px; font-size: 1rem; display: flex; gap: 10px; align-items: baseline; }
 .note ul { margin: 0 0 6px; padding-left: 1.1rem; }
 .note li { margin: 2px 0; }
-.sev { font-size: 11px; font-weight: 700; letter-spacing: .08em; text-transform: uppercase; padding: 2px 6px; border: 1.5px solid currentColor; border-radius: 2px; }
+.sev { white-space: nowrap; flex: none; font-size: 11px; font-weight: 700; letter-spacing: .08em; text-transform: uppercase; padding: 2px 6px; border: 1.5px solid currentColor; border-radius: 2px; }
 .sev.high { color: var(--red); }
 .sev.medium { color: #8A5A00; }
 .decide label { display: block; font-size: 12px; font-weight: 600; letter-spacing: .06em; text-transform: uppercase; color: var(--ink-soft); margin-bottom: 4px; }
@@ -140,8 +140,9 @@ tr.note > td { padding: 14px 16px 18px 3.5rem; background: var(--paper); border-
 .btn.hold { color: var(--red); border-color: var(--red); }
 .btn.hold[aria-pressed="true"] { background: var(--red); color: #fff; }
 details.tie summary { cursor: pointer; min-height: 44px; display: inline-flex; align-items: center; color: var(--band); font-weight: 600; text-decoration: underline; text-underline-offset: 3px; }
+.tie-wrap { grid-column: 1 / -1; margin-top: -8px; }
 .tie .scroll { overflow-x: auto; margin-top: 4px; }
-.tie table { border-collapse: collapse; font-size: .92rem; min-width: 560px; }
+.tie table { border-collapse: collapse; font-size: .92rem; width: 100%; min-width: 640px; }
 .tie th, .tie td { padding: 6px 10px; border-bottom: 1px solid var(--rule); text-align: left; white-space: nowrap; }
 .tie th { font-size: 11px; letter-spacing: .06em; text-transform: uppercase; color: var(--ink-soft); }
 .tie td.diff { color: var(--red); font-weight: 700; background: var(--red-wash); }
@@ -427,8 +428,9 @@ function noteRow(r, ref) {
   const sevWord = r.issues.some(i => i.severity === 'high') ? ['high', 'Stop'] : ['medium', 'Check'];
   const h = el('h3', { id: `note-h-${v.row}` }, el('span', { className: 'noteref' }, ref), `${v.vendor || 'No vendor'}, ${v.invoiceNumber || 'no number'}`, el('span', { className: `sev ${sevWord[0]}` }, sevWord[1]));
   const grid = el('div', { className: 'note-grid' },
-    el('div', {}, h, el('ul', {}, ...r.issues.map(i => el('li', {}, i.message))), tieOut(r)),
-    el('div', { className: 'decide' }, el('label', { htmlFor: note.id }, 'Reviewer note'), note, el('div', { className: 'row', role: 'group', 'aria-labelledby': h.id }, ...buttons)));
+    el('div', {}, h, el('ul', {}, ...r.issues.map(i => el('li', {}, i.message)))),
+    el('div', { className: 'decide' }, el('label', { htmlFor: note.id }, 'Reviewer note'), note, el('div', { className: 'row', role: 'group', 'aria-labelledby': h.id }, ...buttons)),
+    el('div', { className: 'tie-wrap' }, tieOut(r)));
   const td = el('td', { colSpan: 9 }, grid);
   return el('tr', { className: 'note' }, td);
 }
