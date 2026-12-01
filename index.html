@@ -1,0 +1,219 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Invoice Exception Desk</title>
+<meta name="description" content="Demo: catch duplicate bills and wrong invoice totals before they are paid.">
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'><rect width='24' height='24' rx='5' fill='%23F59E0B'/><path d='M7 12l3 3 7-7' fill='none' stroke='%230F172A' stroke-width='2.5'/></svg>">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Fira+Code:wght@500;600&family=Fira+Sans:wght@400;500;600&display=swap">
+<style>
+:root { color-scheme: dark; --bg:#0F172A; --card:#1E293B; --line:#334155; --text:#F8FAFC; --muted:#A8B6CA; --amber:#F59E0B; --violet:#6D28D9; --red:#FCA5A5; --green:#86EFAC; }
+* { box-sizing: border-box; }
+body { margin:0; background:var(--bg); color:var(--text); font:16px/1.6 "Fira Sans", system-ui, sans-serif; }
+main { max-width:960px; margin:0 auto; padding:24px 16px 64px; }
+h1, h2, h3, .num { font-family:"Fira Code", ui-monospace, monospace; }
+h1 { font-size:1.6rem; margin:0; }
+h2 { font-size:1.1rem; margin:32px 0 12px; }
+h3 { font-size:1rem; margin:0; overflow-wrap:anywhere; }
+p { margin:8px 0; max-width:70ch; }
+.muted { color:var(--muted); }
+.tag { display:inline-block; border:1px solid var(--amber); color:var(--amber); border-radius:99px; padding:0 10px; font-size:.8rem; }
+.bar { display:flex; flex-wrap:wrap; gap:8px; align-items:center; margin:16px 0; }
+button, .file { font:inherit; font-weight:500; min-height:44px; padding:8px 16px; border-radius:8px; border:1px solid var(--line); background:var(--card); color:var(--text); cursor:pointer; transition:background-color .2s, border-color .2s; }
+button:hover, .file:hover { border-color:var(--amber); }
+.primary, button[aria-pressed="true"] { background:var(--violet); border-color:#A78BFA; }
+:focus-visible, .file:focus-within { outline:3px solid var(--amber); outline-offset:2px; }
+.file { position:relative; display:inline-flex; align-items:center; }
+.file input { position:absolute; inset:0; opacity:0; width:100%; cursor:pointer; }
+.stats { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(150px,100%),1fr)); gap:12px; margin:0; }
+.stats div { background:var(--card); border:1px solid var(--line); border-radius:12px; padding:12px 16px; }
+.stats dt { color:var(--muted); font-size:.85rem; }
+.stats dd { margin:0; font-size:1.5rem; }
+article { background:var(--card); border:1px solid var(--line); border-left:4px solid var(--amber); border-radius:12px; padding:16px; margin-bottom:12px; }
+article.high { border-left-color:var(--red); }
+article.clean { border-left-color:var(--green); }
+.head { display:flex; flex-wrap:wrap; justify-content:space-between; gap:8px; }
+ul { padding-left:20px; margin:8px 0; }
+.sev { font-weight:600; color:var(--amber); }
+.sev.high { color:var(--red); }
+.scroll { overflow-x:auto; }
+table { border-collapse:collapse; width:100%; font-size:.9rem; }
+th, td { text-align:left; padding:6px 10px; border-bottom:1px solid var(--line); white-space:nowrap; }
+summary { cursor:pointer; min-height:44px; padding:8px 0; }
+label.note { display:block; font-size:.85rem; color:var(--muted); }
+input[type=text] { font:inherit; width:100%; min-height:44px; padding:8px 12px; border-radius:8px; border:1px solid var(--line); background:var(--bg); color:var(--text); }
+#problems { border:1px solid var(--red); border-radius:12px; padding:12px 16px; }
+[hidden] { display:none; }
+@media (prefers-reduced-motion: reduce) { * { transition:none !important; } }
+</style>
+</head>
+<body>
+<main>
+  <span class="tag">Demo &middot; fictional data</span>
+  <h1>Invoice Exception Desk</h1>
+  <p class="muted">Catch duplicate bills and wrong totals before they are paid. Rules find the problem, a person makes the decision. Files are read in your browser and are not uploaded.</p>
+
+  <div class="bar">
+    <label class="file">Check your own CSV<input id="file" type="file" accept=".csv,text/csv"></label>
+    <button id="sample" type="button">Reload sample data</button>
+    <button id="template" type="button">Download sample CSV</button>
+    <button id="export" type="button" class="primary">Export exception report</button>
+  </div>
+  <p id="source" class="muted"></p>
+  <div id="problems" role="alert" hidden></div>
+
+  <dl class="stats" id="stats" aria-live="polite"></dl>
+
+  <h2>Review queue</h2>
+  <div class="bar" id="filters" role="group" aria-label="Filter invoices"></div>
+  <div id="list"></div>
+</main>
+
+<script src="rules.js"></script>
+<script>
+'use strict';
+const R = globalThis.InvoiceRules;
+const $ = id => document.getElementById(id);
+// Invoice text is untrusted: it only ever reaches the page as text nodes.
+function el(tag, props, ...kids) {
+  const node = Object.assign(document.createElement(tag), props);
+  node.append(...kids);
+  return node;
+}
+
+const DUPES = ['DUPLICATE', 'NUMBER_REUSED', 'LIKELY_DUPLICATE'];
+const MATH = ['LINES_MISMATCH', 'TOTAL_MISMATCH'];
+const has = (r, codes) => r.issues.some(i => codes.includes(i.code));
+const FILTERS = [
+  ['flagged', 'All flagged', r => r.issues.length],
+  ['dupes', 'Duplicates', r => has(r, DUPES)],
+  ['math', 'Totals', r => has(r, MATH)],
+  ['clean', 'Clean', r => !r.issues.length],
+];
+let data, byRow, decisions = {}, filter = 'flagged';
+
+function load(text, name) {
+  const parsed = R.parseCSV(text);
+  const box = $('problems');
+  box.hidden = !parsed.errors.length;
+  box.replaceChildren();
+  if (parsed.errors.length) {
+    box.append(
+      el('strong', {}, parsed.invoices.length ? `${name}: these rows were NOT checked` : `${name} could not be checked. Showing the previous data.`),
+      el('ul', {}, ...parsed.errors.slice(0, 20).map(e => el('li', {}, `Row ${e.row}: ${e.message}`))));
+    if (parsed.errors.length > 20) box.append(el('p', {}, `and ${parsed.errors.length - 20} more.`));
+  }
+  if (!parsed.invoices.length) {
+    if (!parsed.errors.length) { box.hidden = false; box.append(`${name} has no invoice rows. Showing the previous data.`); }
+    return;
+  }
+  data = R.analyze(parsed.invoices);
+  byRow = new Map(data.results.map(r => [r.invoice.row, r.invoice]));
+  decisions = {};
+  $('source').textContent = `Checking: ${name}`;
+  render();
+}
+
+const mayDiscard = () => !Object.keys(decisions).length || confirm('Loading new data clears your decisions. Export the report first if you need them. Continue?');
+
+function renderStats() {
+  const s = data.summary;
+  const risk = Object.entries(s.atRisk).map(([c, v]) => `${c} ${R.formatCents(v)}`).join(', ') || '0.00';
+  const open = data.results.filter(r => r.issues.length && !decisions[r.invoice.row]?.status).length;
+  $('stats').replaceChildren(...[
+    ['Invoices checked', s.total], ['Flagged for review', s.flagged], ['Amount at risk', risk], ['Awaiting decision', open],
+  ].map(([k, v]) => el('div', {}, el('dt', {}, k), el('dd', { className: 'num' }, String(v)))));
+}
+
+function compare(r) {
+  const rows = [r.invoice.row, ...new Set(r.issues.flatMap(i => i.relatedRows || []))];
+  const unique = [...new Set(rows)];
+  const money = v => R.formatCents(v);
+  const head = ['Row', 'Vendor', 'Number', 'Date', 'Lines', 'Subtotal', 'Tax', 'Total'];
+  const box = el('details', {}, el('summary', {}, unique.length > 1 ? 'Compare matching invoices' : 'Show invoice figures'));
+  // Built on first open: a large duplicate group would otherwise render a table per card up front.
+  box.ontoggle = () => box.open && box.children.length === 1 && box.append(
+    el('div', { className: 'scroll', tabIndex: 0 }, el('table', {},
+      el('thead', {}, el('tr', {}, ...head.map(h => el('th', { scope: 'col' }, h)))),
+      el('tbody', {}, ...unique.map(n => {
+        const v = byRow.get(n);
+        const cells = [v.row, v.vendor, v.invoiceNumber, v.invoiceDate,
+          v.lineItems.length ? v.lineItems.map(money).join(' + ') : 'none',
+          `${v.currency} ${money(v.subtotal)}`, money(v.tax), money(v.total)];
+        return el('tr', {}, ...cells.map(c => el('td', {}, String(c))));
+      })))));
+  return box;
+}
+
+function card(r) {
+  const v = r.invoice, flagged = r.issues.length;
+  const node = el('article', { className: !flagged ? 'clean' : r.issues.some(i => i.severity === 'high') ? 'high' : '' },
+    el('div', { className: 'head' },
+      el('h3', {}, `${v.vendor || '(no vendor)'} · ${v.invoiceNumber || '(no number)'}`),
+      el('span', { className: 'num' }, `${v.currency} ${R.formatCents(v.total)}`)),
+    el('p', { className: 'muted' }, `Row ${v.row} · ${v.invoiceDate || 'no date'}`));
+  if (!flagged) { node.append(el('p', {}, 'No problems found by these checks.'), compare(r)); return node; }
+
+  node.append(el('ul', {}, ...r.issues.map(i => el('li', {},
+    el('span', { className: `sev ${i.severity}` }, i.severity === 'high' ? 'High: ' : 'Check: '), i.message))), compare(r));
+
+  const saved = () => decisions[v.row] || {};
+  const note = el('input', { type: 'text', maxLength: 300, value: saved().note || '' });
+  note.oninput = () => { decisions[v.row] = { ...saved(), note: note.value }; };
+  const buttons = [['approved', 'Approve payment'], ['rejected', 'Reject / hold']].map(([status, text]) => {
+    const b = el('button', { type: 'button' }, text);
+    b.setAttribute('aria-pressed', String(saved().status === status));
+    b.onclick = () => {
+      // Pressing the active choice again undoes it.
+      decisions[v.row] = { ...saved(), status: saved().status === status ? undefined : status };
+      buttons.forEach((x, i) => x.setAttribute('aria-pressed', String(decisions[v.row].status === ['approved', 'rejected'][i])));
+      renderStats();
+    };
+    return b;
+  });
+  node.append(el('label', { className: 'note' }, 'Reviewer note', note), el('div', { className: 'bar' }, ...buttons));
+  return node;
+}
+
+function renderList() {
+  const shown = data.results.filter(FILTERS.find(f => f[0] === filter)[2]);
+  $('list').replaceChildren(...(shown.length ? shown.map(card) : [el('p', { className: 'muted' }, 'No invoices in this view.')]));
+}
+
+function render() {
+  $('filters').replaceChildren(...FILTERS.map(([id, text, test]) => {
+    const b = el('button', { type: 'button' }, `${text} (${data.results.filter(test).length})`);
+    b.setAttribute('aria-pressed', String(id === filter));
+    b.onclick = () => { filter = id; render(); $('filters').querySelector('[aria-pressed="true"]').focus(); };
+    return b;
+  }));
+  renderStats();
+  renderList();
+}
+
+function download(name, text) {
+  const a = el('a', { href: URL.createObjectURL(new Blob(['﻿' + text], { type: 'text/csv' })), download: name });
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+}
+
+$('file').onchange = async e => {
+  const file = e.target.files[0];
+  e.target.value = '';
+  if (!file) return;
+  // shortcut: 1 MB cap because every card is rendered at once; paginate before raising it.
+  if (file.size > 1e6) { $('problems').hidden = false; $('problems').textContent = 'File is larger than 1 MB. This demo checks small files only.'; return; }
+  const text = await file.text();
+  if (mayDiscard()) load(text, file.name);
+};
+$('sample').onclick = () => mayDiscard() && load(R.SAMPLE_CSV, 'sample data (12 fictional invoices)');
+$('template').onclick = () => download('sample-invoices.csv', R.SAMPLE_CSV);
+$('export').onclick = () => download('invoice-exceptions.csv', R.toReportCSV(data.results, decisions));
+// Decisions live in memory only, so warn before they are lost.
+addEventListener('beforeunload', e => { if (Object.keys(decisions).length) e.preventDefault(); });
+
+load(R.SAMPLE_CSV, 'sample data (12 fictional invoices)');
+</script>
+</body>
+</html>
