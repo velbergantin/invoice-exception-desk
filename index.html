@@ -4,192 +4,475 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Invoice Exception Desk</title>
-<meta name="description" content="Demo: catch duplicate bills and wrong invoice totals before they are paid.">
-<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'><rect width='24' height='24' rx='5' fill='%23F59E0B'/><path d='M7 12l3 3 7-7' fill='none' stroke='%230F172A' stroke-width='2.5'/></svg>">
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Fira+Code:wght@500;600&family=Fira+Sans:wght@400;500;600&display=swap">
+<meta name="theme-color" content="#EEF3E6">
+<link rel="preload" href="assets/fonts/archivo-latin.woff2" as="font" type="font/woff2" crossorigin>
+<meta name="description" content="Demo: catch duplicate bills and wrong invoice totals before they are paid. A person approves or holds every flagged bill.">
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'><rect width='24' height='24' rx='4' fill='%23EEF3E6'/><path d='M5 13l4 4 10-11' fill='none' stroke='%23B3261E' stroke-width='3' stroke-linecap='round' stroke-linejoin='round'/></svg>">
 <style>
-:root { color-scheme: dark; --bg:#0F172A; --card:#1E293B; --line:#334155; --text:#F8FAFC; --muted:#A8B6CA; --amber:#F59E0B; --violet:#6D28D9; --red:#FCA5A5; --green:#86EFAC; }
+@font-face { font-family: "Archivo"; font-style: normal; font-weight: 100 900; font-display: swap; src: url("assets/fonts/archivo-latin-ext.woff2") format("woff2"); unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C0, U+2113, U+2C60-2C7F, U+A720-A7FF; }
+@font-face { font-family: "Archivo"; font-style: normal; font-weight: 100 900; font-display: swap; src: url("assets/fonts/archivo-latin.woff2") format("woff2"); unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD; }
+@font-face { font-family: "Reenie Beanie"; font-style: normal; font-weight: 400; font-display: swap; src: url("assets/fonts/reenie-beanie-400-latin.woff2") format("woff2"); }
+
+:root {
+  color-scheme: light;
+  --paper: #EEF3E6;
+  --paper-deep: #E2EAD8;
+  --rule: #BFD2B4;
+  --rule-strong: #8FB08A;
+  --band: #2F5D46;
+  --band-ink: #F3F7EE;
+  --ink: #1C2421;
+  --ink-soft: #46574D;
+  --red: #B3261E;
+  --red-wash: #F6DEDA;
+  --tick: #2C7A4B;
+  --ease: cubic-bezier(.16, 1, .3, 1);
+  --sans: "Archivo", "Segoe UI", system-ui, sans-serif;
+  --pencil: "Reenie Beanie", "Segoe Print", cursive;
+}
 * { box-sizing: border-box; }
-body { margin:0; background:var(--bg); color:var(--text); font:16px/1.6 "Fira Sans", system-ui, sans-serif; }
-main { max-width:960px; margin:0 auto; padding:24px 16px 64px; }
-h1, h2, h3, .num { font-family:"Fira Code", ui-monospace, monospace; }
-h1 { font-size:1.6rem; margin:0; }
-h2 { font-size:1.1rem; margin:32px 0 12px; }
-h3 { font-size:1rem; margin:0; overflow-wrap:anywhere; }
-p { margin:8px 0; max-width:70ch; }
-.muted { color:var(--muted); }
-.tag { display:inline-block; border:1px solid var(--amber); color:var(--amber); border-radius:99px; padding:0 10px; font-size:.8rem; }
-.bar { display:flex; flex-wrap:wrap; gap:8px; align-items:center; margin:16px 0; }
-button, .file { font:inherit; font-weight:500; min-height:44px; padding:8px 16px; border-radius:8px; border:1px solid var(--line); background:var(--card); color:var(--text); cursor:pointer; transition:background-color .2s, border-color .2s; }
-button:hover, .file:hover { border-color:var(--amber); }
-.primary, button[aria-pressed="true"] { background:var(--violet); border-color:#A78BFA; }
-:focus-visible, .file:focus-within { outline:3px solid var(--amber); outline-offset:2px; }
-.file { position:relative; display:inline-flex; align-items:center; }
-.file input { position:absolute; inset:0; opacity:0; width:100%; cursor:pointer; }
-.stats { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(150px,100%),1fr)); gap:12px; margin:0; }
-.stats div { background:var(--card); border:1px solid var(--line); border-radius:12px; padding:12px 16px; }
-.stats dt { color:var(--muted); font-size:.85rem; }
-.stats dd { margin:0; font-size:1.5rem; }
-article { background:var(--card); border:1px solid var(--line); border-left:4px solid var(--amber); border-radius:12px; padding:16px; margin-bottom:12px; }
-article.high { border-left-color:var(--red); }
-article.clean { border-left-color:var(--green); }
-.head { display:flex; flex-wrap:wrap; justify-content:space-between; gap:8px; }
-ul { padding-left:20px; margin:8px 0; }
-.sev { font-weight:600; color:var(--amber); }
-.sev.high { color:var(--red); }
-.scroll { overflow-x:auto; }
-table { border-collapse:collapse; width:100%; font-size:.9rem; }
-th, td { text-align:left; padding:6px 10px; border-bottom:1px solid var(--line); white-space:nowrap; }
-summary { cursor:pointer; min-height:44px; padding:8px 0; }
-label.note { display:block; font-size:.85rem; color:var(--muted); }
-input[type=text] { font:inherit; width:100%; min-height:44px; padding:8px 12px; border-radius:8px; border:1px solid var(--line); background:var(--bg); color:var(--text); }
-#problems { border:1px solid var(--red); border-radius:12px; padding:12px 16px; }
-[hidden] { display:none; }
-@media (prefers-reduced-motion: reduce) { * { transition:none !important; } }
+html { scroll-behavior: smooth; }
+body {
+  margin: 0; color: var(--ink); font: 16px/1.55 var(--sans); font-variant-numeric: tabular-nums;
+  caret-color: var(--red);
+  background-color: var(--paper);
+  /* the analysis pad's column rules */
+  background-image: linear-gradient(90deg, transparent 0 calc(100% - 1px), color-mix(in srgb, var(--rule) 45%, transparent) 0);
+  background-size: 120px 100%;
+}
+::selection { background: var(--red-wash); color: var(--ink); }
+:focus-visible { outline: 3px solid var(--band); outline-offset: 2px; border-radius: 2px; }
+html { scrollbar-color: var(--rule-strong) var(--paper-deep); }
+a { color: var(--band); text-underline-offset: 3px; text-decoration-thickness: 1px; }
+a:hover { text-decoration-thickness: 2px; }
+
+.sheet { max-width: 1160px; margin: 0 auto; padding: 0 20px; }
+
+/* title block */
+.titleblock { margin-top: 20px; display: grid; grid-template-columns: repeat(5, auto); border: 1.5px solid var(--band); background: var(--paper); }
+.titleblock div { padding: 8px 12px; border-right: 1px solid var(--rule-strong); min-width: 0; }
+.titleblock div:last-child { border-right: 0; }
+.titleblock dt { font-size: 11px; letter-spacing: .08em; text-transform: uppercase; color: var(--ink-soft); font-weight: 600; }
+.titleblock dd { margin: 0; font-weight: 600; overflow-wrap: anywhere; }
+.titleblock input { font: 26px/1 var(--pencil); color: var(--tick); width: 100%; max-width: 9ch; min-height: 32px; border: 0; border-bottom: 1px solid var(--rule-strong); background: transparent; padding: 0 2px; }
+.titleblock input::placeholder { color: var(--ink-soft); opacity: .7; }
+
+/* opening */
+.opening { display: grid; grid-template-columns: minmax(0, 1.35fr) minmax(280px, .65fr); gap: 48px; align-items: end; padding: 44px 0 28px; }
+h1 { font-size: clamp(2.2rem, 1.2rem + 3.4vw, 4.1rem); line-height: 1.02; letter-spacing: -0.03em; font-weight: 800; font-stretch: 87.5%; margin: 0 0 18px; text-wrap: balance; max-width: 16ch; }
+h1 .circled { position: relative; white-space: nowrap; }
+.lede { font-size: 1.15rem; max-width: 52ch; margin: 0 0 24px; color: var(--ink-soft); }
+.actions { display: flex; flex-wrap: wrap; gap: 10px 14px; align-items: center; }
+
+.btn { font: 600 1rem/1 var(--sans); min-height: 46px; padding: 0 20px; display: inline-flex; align-items: center; gap: 8px; border-radius: 3px; border: 1.5px solid var(--band); background: var(--paper); color: var(--band); cursor: pointer; text-decoration: none; position: relative;
+  transition: transform .18s var(--ease), box-shadow .18s var(--ease), background-color .18s var(--ease); }
+.btn:hover { transform: translateY(-1px); box-shadow: 0 3px 8px -2px rgb(28 36 33 / .25); }
+.btn:active { transform: translateY(1px); box-shadow: none; }
+.btn.primary { background: var(--band); color: var(--band-ink); }
+.btn.primary:hover { background: #244A37; }
+.btn.small { min-height: 44px; padding: 0 14px; font-size: .95rem; }
+.file input { position: absolute; inset: 0; opacity: 0; cursor: pointer; width: 100%; }
+.file:focus-within { outline: 3px solid var(--band); outline-offset: 2px; }
+.linkish { background: none; border: 0; padding: 0; min-height: 44px; font: inherit; color: var(--band); text-decoration: underline; text-underline-offset: 3px; cursor: pointer; }
+
+/* summary: a footed column, not cards */
+.summary { border-top: 2px solid var(--band); }
+.summary h2 { font-size: 11px; letter-spacing: .08em; text-transform: uppercase; color: var(--ink-soft); margin: 8px 0 4px; font-weight: 700; }
+.summary dl { margin: 0; }
+.summary div { display: flex; justify-content: space-between; gap: 16px; padding: 9px 0; border-bottom: 1px solid var(--rule); }
+.summary dt { color: var(--ink-soft); }
+.summary dd { margin: 0; font-weight: 700; font-size: 1.15rem; }
+.summary .risk dd { color: var(--red); font-size: 1.6rem; border-bottom: 4px double var(--red); line-height: 1.1; padding-bottom: 2px; }
+.summary .risk { border-bottom: 0; align-items: end; padding-top: 14px; }
+.pencil { font-family: var(--pencil); font-size: 1.45rem; line-height: 1.1; color: var(--ink-soft); }
+.source { margin: 10px 0 0; }
+
+/* legend */
+.legend { display: flex; flex-wrap: wrap; gap: 10px 28px; align-items: center; padding: 14px 0; border-top: 1px solid var(--rule-strong); border-bottom: 1px solid var(--rule-strong); margin-bottom: 18px; font-size: .95rem; }
+.legend b { font-size: 11px; letter-spacing: .08em; text-transform: uppercase; color: var(--ink-soft); }
+.legend span { display: inline-flex; align-items: center; gap: 8px; }
+.mark { width: 26px; height: 22px; flex: none; }
+
+/* ledger */
+.ledgerhead { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: end; gap: 12px; margin: 8px 0 12px; }
+h2.big { font-size: 1.6rem; letter-spacing: -0.02em; font-stretch: 87.5%; margin: 0; }
+.filters { display: flex; flex-wrap: wrap; gap: 4px; }
+.filters button { font: 600 .95rem var(--sans); min-height: 44px; padding: 0 12px; border: 0; background: none; color: var(--ink-soft); cursor: pointer; border-bottom: 2px solid transparent; transition: color .18s, border-color .18s; }
+.filters button:hover { color: var(--ink); border-bottom-color: var(--rule-strong); }
+.filters button[aria-pressed="true"] { color: var(--ink); border-bottom-color: var(--red); }
+
+.ledger { width: 100%; border-collapse: collapse; border: 1.5px solid var(--band); background: color-mix(in srgb, var(--paper) 70%, white); }
+.ledger thead th { background: var(--band); color: var(--band-ink); font-size: 12px; letter-spacing: .06em; text-transform: uppercase; font-weight: 600; text-align: left; padding: 10px; white-space: nowrap; }
+.ledger td { padding: 0 10px; height: 46px; border-bottom: 1px solid var(--rule); border-right: 1px solid color-mix(in srgb, var(--rule) 60%, transparent); vertical-align: middle; }
+.ledger td:last-child, .ledger th:last-child { border-right: 0; }
+.ledger .num { text-align: right; white-space: nowrap; }
+.ledger th.num { text-align: right; }
+.ledger .ref { color: var(--ink-soft); width: 3.5rem; }
+.ledger .vendor { font-weight: 600; }
+.ledger tbody tr.entry { transition: background-color .15s; }
+.ledger tbody tr.entry:hover { background: var(--paper-deep); }
+.ledger .lines { color: var(--ink-soft); font-size: .92rem; }
+.cell-mark { width: 7.5rem; white-space: nowrap; }
+.circ { position: relative; display: inline-block; padding: 0 4px; }
+.circ svg { position: absolute; inset: -9px -10px; width: calc(100% + 20px); height: calc(100% + 18px); overflow: visible; pointer-events: none; }
+.circ path { fill: none; stroke: var(--red); stroke-width: 2.2; stroke-linecap: round; vector-effect: non-scaling-stroke; }
+.empty-val { color: var(--red); font-family: var(--pencil); font-size: 1.3rem; }
+.noteref { font-family: var(--pencil); font-size: 1.55rem; color: var(--red); line-height: 1; }
+.initials { font-family: var(--pencil); font-size: 1.5rem; color: var(--tick); line-height: 1; vertical-align: middle; }
+.status-word { font-size: 12px; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; margin-left: 4px; }
+tr.held td:not(.cell-mark) { text-decoration: line-through; text-decoration-color: var(--red); text-decoration-thickness: 2px; color: var(--ink-soft); }
+tr.held .status-word { color: var(--red); }
+tr.approved .status-word { color: var(--tick); }
+
+/* the exception note under its row */
+tr.note > td { padding: 14px 16px 18px 3.5rem; background: var(--paper); border-bottom: 1.5px solid var(--rule-strong); height: auto; }
+.note-grid { display: grid; grid-template-columns: minmax(0, 1fr) minmax(250px, 320px); gap: 16px 32px; align-items: start; }
+.note h3 { margin: 0 0 6px; font-size: 1rem; display: flex; gap: 10px; align-items: baseline; }
+.note ul { margin: 0 0 6px; padding-left: 1.1rem; }
+.note li { margin: 2px 0; }
+.sev { font-size: 11px; font-weight: 700; letter-spacing: .08em; text-transform: uppercase; padding: 2px 6px; border: 1.5px solid currentColor; border-radius: 2px; }
+.sev.high { color: var(--red); }
+.sev.medium { color: #8A5A00; }
+.decide label { display: block; font-size: 12px; font-weight: 600; letter-spacing: .06em; text-transform: uppercase; color: var(--ink-soft); margin-bottom: 4px; }
+.decide input { width: 100%; font: 1.35rem/1.2 var(--pencil); color: var(--ink); min-height: 44px; border: 0; border-bottom: 1.5px solid var(--rule-strong); background: transparent; padding: 4px 2px; }
+.decide .row { display: flex; gap: 8px; margin-top: 10px; flex-wrap: wrap; }
+.btn.approve[aria-pressed="true"] { background: var(--tick); border-color: var(--tick); color: #fff; }
+.btn.hold { color: var(--red); border-color: var(--red); }
+.btn.hold[aria-pressed="true"] { background: var(--red); color: #fff; }
+details.tie summary { cursor: pointer; min-height: 44px; display: inline-flex; align-items: center; color: var(--band); font-weight: 600; text-decoration: underline; text-underline-offset: 3px; }
+.tie .scroll { overflow-x: auto; margin-top: 4px; }
+.tie table { border-collapse: collapse; font-size: .92rem; min-width: 560px; }
+.tie th, .tie td { padding: 6px 10px; border-bottom: 1px solid var(--rule); text-align: left; white-space: nowrap; }
+.tie th { font-size: 11px; letter-spacing: .06em; text-transform: uppercase; color: var(--ink-soft); }
+.tie td.diff { color: var(--red); font-weight: 700; background: var(--red-wash); }
+
+/* errors as a margin note */
+.problems { border: 1.5px solid var(--red); background: var(--red-wash); padding: 12px 16px; margin: 0 0 16px; border-radius: 2px; }
+.problems ul { margin: 6px 0 0; padding-left: 1.1rem; }
+
+/* sign-off */
+.signoff { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 48px; padding: 56px 0 24px; border-bottom: 1px solid var(--rule-strong); }
+.signoff h2 { font-size: 1.6rem; font-stretch: 87.5%; letter-spacing: -0.02em; margin: 0 0 10px; }
+.signoff p { margin: 0 0 14px; max-width: 58ch; }
+.signoff ol { margin: 0; padding-left: 1.2rem; max-width: 58ch; }
+.signoff li { margin: 0 0 8px; }
+footer { padding: 18px 0 40px; display: flex; flex-wrap: wrap; justify-content: space-between; gap: 8px 24px; color: var(--ink-soft); font-size: .92rem; }
+.skip { position: absolute; left: 8px; top: -60px; z-index: 50; background: var(--band); color: var(--band-ink); padding: 10px 14px; }
+.skip:focus { top: 8px; }
+button, .btn, a, input { touch-action: manipulation; -webkit-tap-highlight-color: transparent; }
+.sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+[hidden] { display: none !important; }
+
+/* the one authored moment: the red pencil circles each exception */
+.draw path { stroke-dasharray: 1; stroke-dashoffset: 1; animation: draw .7s var(--ease) forwards; animation-delay: var(--d, 0s); }
+@keyframes draw { to { stroke-dashoffset: 0; } }
+.tickdraw path { stroke-dasharray: 1; stroke-dashoffset: 1; animation: draw .45s var(--ease) forwards; }
+@media (prefers-reduced-motion: reduce) {
+  html { scroll-behavior: auto; }
+  .draw path, .tickdraw path { animation: none; stroke-dashoffset: 0; }
+  * { transition: none !important; }
+}
+
+@media (max-width: 900px) {
+  .titleblock { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .titleblock div { border-bottom: 1px solid var(--rule-strong); }
+  .titleblock div:nth-child(2n) { border-right: 0; }
+  .titleblock div:last-child { grid-column: 1 / -1; border-bottom: 0; }
+  .opening, .signoff { grid-template-columns: 1fr; gap: 28px; }
+  .note-grid { grid-template-columns: 1fr; }
+}
+@media (max-width: 760px) {
+  body { background-size: 96px 100%; }
+  .sheet { padding: 0 16px; }
+  .ledger, .ledger tbody, .ledger tr, .ledger td { display: block; }
+  .ledger thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
+  .ledger tr.entry { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); column-gap: 10px; border-bottom: 1px solid var(--rule-strong); padding: 8px 12px; }
+  .ledger td { height: auto; border: 0; padding: 4px 0; overflow-wrap: anywhere; min-width: 0; }
+  .ledger .num { white-space: normal; }
+  .circ { white-space: normal; }
+  .ledger td::before { content: attr(data-label); display: block; font-size: 11px; letter-spacing: .06em; text-transform: uppercase; color: var(--ink-soft); }
+  .ledger td.vendor { grid-column: 1 / -1; font-size: 1.05rem; }
+  .ledger td.vendor::before, .ledger td.ref::before { display: none; }
+  .ledger td.ref { grid-column: 1 / -1; order: -1; width: auto; font-size: .85rem; }
+  .ledger .num { text-align: left; }
+  .ledger td.lines { grid-column: 1 / -1; }
+  .ledger td.cell-mark { width: auto; white-space: normal; }
+  /* number, date, mark / line items / subtotal, tax, total */
+  .ledger td.cell-mark { order: 1; }
+  .ledger td.lines { order: 2; }
+  .ledger td.num { order: 3; }
+  tr.note > td { padding: 12px; }
+}
 </style>
 </head>
 <body>
-<main>
-  <span class="tag">Demo &middot; fictional data</span>
-  <h1>Invoice Exception Desk</h1>
-  <p class="muted">Catch duplicate bills and wrong totals before they are paid. Rules find the problem, a person makes the decision. Files are read in your browser and are not uploaded.</p>
+<a class="skip" href="#ledger">Skip to the ledger</a>
+<div class="sheet">
+  <dl class="titleblock" aria-label="Workpaper details">
+    <div><dt>Workpaper</dt><dd>Invoice exception review</dd></div>
+    <div><dt>Period</dt><dd id="period">—</dd></div>
+    <div><dt>Prepared by</dt><dd><span translate="no">velbergantin</span> (demo)</dd></div>
+    <div><dt>Data</dt><dd id="source">Fictional sample</dd></div>
+    <div><dt><label for="initials">Reviewed by</label></dt><dd><input id="initials" name="initials" maxlength="4" autocomplete="off" spellcheck="false" placeholder="initials…" aria-describedby="initials-help"><span id="initials-help" class="sr">Your initials are written next to each invoice you approve.</span></dd></div>
+  </dl>
 
-  <div class="bar">
-    <label class="file">Check your own CSV<input id="file" type="file" accept=".csv,text/csv"></label>
-    <button id="sample" type="button">Reload sample data</button>
-    <button id="template" type="button">Download sample CSV</button>
-    <button id="export" type="button" class="primary">Export exception report</button>
+  <header class="opening">
+    <div>
+      <h1>Catch duplicate bills and wrong totals <span class="circled">before they’re paid<svg class="draw" viewBox="0 0 100 12" preserveAspectRatio="none" aria-hidden="true" style="position:absolute;left:-1%;bottom:-0.24em;width:102%;height:0.32em;overflow:visible"><path pathLength="1" d="M1 6 C20 3 45 4 70 5 C85 6 95 5 99 3 M4 10 C30 8 60 8 96 8" fill="none" stroke="#B3261E" stroke-width="2.6" stroke-linecap="round" vector-effect="non-scaling-stroke"/></svg></span>.</h1>
+      <p class="lede">Rules check every bill against every other bill. Red pencil marks each exception, and a person approves or holds it before any payment run.</p>
+      <div class="actions">
+        <a class="btn primary" href="#ledger" id="go">Review <span id="go-count">5</span> exceptions</a>
+        <label class="btn file">Check your own CSV<input id="file" type="file" accept=".csv,text/csv"></label>
+        <button class="linkish" id="template" type="button">Download sample CSV</button>
+      </div>
+    </div>
+    <section class="summary" aria-labelledby="sum-h">
+      <h2 id="sum-h">Totals</h2>
+      <dl id="stats" aria-live="polite"></dl>
+      <p class="pencil source" id="sourcenote"></p>
+    </section>
+  </header>
+
+  <div class="legend" aria-label="What the marks mean">
+    <b>Marks</b>
+    <span><svg class="mark" viewBox="0 0 26 22" aria-hidden="true"><path d="M3 12l6 6L23 4" fill="none" stroke="#2C7A4B" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></svg>Checked, no problem</span>
+    <span><svg class="mark" viewBox="0 0 26 22" aria-hidden="true"><path d="M4 12 C3 4 22 2 23 10 C24 18 6 20 3 13" fill="none" stroke="#B3261E" stroke-width="2" stroke-linecap="round"/></svg>Exception, circled where it fails</span>
+    <span><span class="initials" aria-hidden="true">ok</span>Approved by the reviewer</span>
+    <span><svg class="mark" viewBox="0 0 26 22" aria-hidden="true"><path d="M2 11h22" stroke="#B3261E" stroke-width="2.4" stroke-linecap="round"/></svg>Held, not to be paid</span>
   </div>
-  <p id="source" class="muted"></p>
-  <div id="problems" role="alert" hidden></div>
 
-  <dl class="stats" id="stats" aria-live="polite"></dl>
+  <main id="ledger" tabindex="-1">
+    <div id="problems" class="problems" role="alert" hidden></div>
+    <div class="ledgerhead">
+      <h2 class="big">Ledger</h2>
+      <div class="filters" id="filters" role="group" aria-label="Show"></div>
+    </div>
+    <table class="ledger">
+      <caption class="sr">Invoices with their check results. Exceptions have a note row below them.</caption>
+      <thead><tr><th scope="col">Ref</th><th scope="col">Vendor</th><th scope="col">Invoice no.</th><th scope="col">Date</th><th scope="col">Line items</th><th scope="col" class="num">Subtotal</th><th scope="col" class="num">Tax</th><th scope="col" class="num">Total</th><th scope="col">Mark</th></tr></thead>
+      <tbody id="rows"></tbody>
+    </table>
+  </main>
 
-  <h2>Review queue</h2>
-  <div class="bar" id="filters" role="group" aria-label="Filter invoices"></div>
-  <div id="list"></div>
-</main>
+  <section class="signoff" aria-label="Sign-off">
+    <div>
+      <h2>Sign off the sheet</h2>
+      <p id="signoff-status">Decide every exception, then export the sheet. The CSV lists the flagged bills only, each with your decision and note, ready for whoever runs payments.</p>
+      <button class="btn primary" id="export" type="button">Export reviewed sheet (CSV)</button>
+    </div>
+    <div>
+      <h2>On your own bills</h2>
+      <ol>
+        <li>Start read-only. Take one month of bills from your accounting export, Google Sheet or inbox.</li>
+        <li>Run the same checks. You see every exception and the money involved before anything changes.</li>
+        <li>Run them on a schedule in n8n. Flagged bills go to your reviewer, and nothing is paid, edited or deleted without a person.</li>
+      </ol>
+    </div>
+  </section>
+
+  <footer>
+    <span>Demo with fictional data. Files are read in your browser and never uploaded. Not connected to any accounting system.</span>
+    <span>Built by <a translate="no" href="https://github.com/velbergantin">velbergantin</a> · <a href="https://github.com/velbergantin/invoice-exception-desk">Source</a></span>
+  </footer>
+</div>
 
 <script src="rules.js"></script>
 <script>
 'use strict';
 const R = globalThis.InvoiceRules;
 const $ = id => document.getElementById(id);
+const SVG = 'http://www.w3.org/2000/svg';
 // Invoice text is untrusted: it only ever reaches the page as text nodes.
 function el(tag, props, ...kids) {
   const node = Object.assign(document.createElement(tag), props);
   node.append(...kids);
   return node;
 }
+function svg(cls, viewBox, d, extra = {}) {
+  const s = document.createElementNS(SVG, 'svg');
+  s.setAttribute('viewBox', viewBox); s.setAttribute('aria-hidden', 'true');
+  s.setAttribute('preserveAspectRatio', 'none');
+  if (cls) s.setAttribute('class', cls);
+  const p = document.createElementNS(SVG, 'path');
+  p.setAttribute('d', d); p.setAttribute('pathLength', '1');
+  for (const [k, v] of Object.entries(extra)) p.setAttribute(k, v);
+  s.append(p);
+  return s;
+}
+const LOOP = 'M8 22 C6 6 60 2 93 10 C103 15 99 33 68 37 C38 41 4 36 3 21 C2 13 20 7 36 5';
+const TICK = 'M3 12l6 6L23 4';
 
 const DUPES = ['DUPLICATE', 'NUMBER_REUSED', 'LIKELY_DUPLICATE'];
 const MATH = ['LINES_MISMATCH', 'TOTAL_MISMATCH'];
 const has = (r, codes) => r.issues.some(i => codes.includes(i.code));
 const FILTERS = [
-  ['flagged', 'All flagged', r => r.issues.length],
+  ['all', 'All', () => true],
+  ['flagged', 'Exceptions', r => r.issues.length],
   ['dupes', 'Duplicates', r => has(r, DUPES)],
   ['math', 'Totals', r => has(r, MATH)],
-  ['clean', 'Clean', r => !r.issues.length],
 ];
-let data, byRow, decisions = {}, filter = 'flagged';
+// Which figure the red pencil circles for each check.
+const CIRCLE = { DUPLICATE: ['number'], NUMBER_REUSED: ['number', 'total'], LIKELY_DUPLICATE: ['date', 'total'], TOTAL_MISMATCH: ['total'], LINES_MISMATCH: ['subtotal'] };
+let data, byRow, decisions = {}, filter = 'all', animate = true;
 
-function load(text, name) {
+const money = v => R.formatCents(v);
+const initials = () => $('initials').value.trim() || 'ok';
+
+function load(text, name, sourceLabel) {
   const parsed = R.parseCSV(text);
   const box = $('problems');
   box.hidden = !parsed.errors.length;
   box.replaceChildren();
   if (parsed.errors.length) {
-    box.append(
-      el('strong', {}, parsed.invoices.length ? `${name}: these rows were NOT checked` : `${name} could not be checked. Showing the previous data.`),
+    box.append(el('strong', {}, parsed.invoices.length ? `${name}: these rows were NOT checked. Fix them in the file and load it again.` : `${name} could not be checked. The previous sheet is still shown.`),
       el('ul', {}, ...parsed.errors.slice(0, 20).map(e => el('li', {}, `Row ${e.row}: ${e.message}`))));
     if (parsed.errors.length > 20) box.append(el('p', {}, `and ${parsed.errors.length - 20} more.`));
   }
   if (!parsed.invoices.length) {
-    if (!parsed.errors.length) { box.hidden = false; box.append(`${name} has no invoice rows. Showing the previous data.`); }
+    if (!parsed.errors.length) { box.hidden = false; box.append(`${name} has no invoice rows. The previous sheet is still shown.`); }
     return;
   }
   data = R.analyze(parsed.invoices);
   byRow = new Map(data.results.map(r => [r.invoice.row, r.invoice]));
   decisions = {};
-  $('source').textContent = `Checking: ${name}`;
+  $('source').textContent = sourceLabel;
+  const dates = parsed.invoices.map(i => i.invoiceDate).filter(Boolean).sort();
+  $('period').textContent = dates.length ? (dates[0] === dates.at(-1) ? dates[0] : `${dates[0]} to ${dates.at(-1)}`) : 'Not given';
+  animate = true;
   render();
 }
 
-const mayDiscard = () => !Object.keys(decisions).length || confirm('Loading new data clears your decisions. Export the report first if you need them. Continue?');
+const hasWork = () => Object.values(decisions).some(d => d.status || (d.note || '').trim());
+const mayDiscard = () => !hasWork() || confirm('Loading new data clears your decisions. Export the sheet first if you need them. Continue?');
 
 function renderStats() {
   const s = data.summary;
-  const risk = Object.entries(s.atRisk).map(([c, v]) => `${c} ${R.formatCents(v)}`).join(', ') || '0.00';
-  const open = data.results.filter(r => r.issues.length && !decisions[r.invoice.row]?.status).length;
-  $('stats').replaceChildren(...[
-    ['Invoices checked', s.total], ['Flagged for review', s.flagged], ['Amount at risk', risk], ['Awaiting decision', open],
-  ].map(([k, v]) => el('div', {}, el('dt', {}, k), el('dd', { className: 'num' }, String(v)))));
+  const risk = Object.entries(s.atRisk).map(([c, v]) => `${c} ${money(v)}`).join(', ') || '0.00';
+  const decided = data.results.filter(r => r.issues.length && decisions[r.invoice.row]?.status).length;
+  const rows = [['Invoices checked', s.total], ['Exceptions', s.flagged], ['Decided', `${decided} of ${s.flagged}`]];
+  $('stats').replaceChildren(...rows.map(([k, v]) => el('div', {}, el('dt', {}, k), el('dd', {}, String(v)))),
+    el('div', { className: 'risk' }, el('dt', {}, 'At risk'), el('dd', {}, risk)));
+  $('go-count').textContent = s.flagged;
+  $('go').firstChild.textContent = s.flagged ? 'Review ' : 'See ';
+  $('go').lastChild.textContent = s.flagged === 1 ? ' exception' : ' exceptions';
+  $('sourcenote').textContent = s.flagged ? `${s.flagged} circled, ${decided} decided` : 'nothing circled, all ticked';
+  $('signoff-status').textContent = !s.flagged ? 'No exceptions on this sheet, so the export would be empty. It lists flagged bills only.'
+    : decided < s.flagged ? `${s.flagged - decided} of ${s.flagged} exceptions still need a decision. You can export now, and undecided ones are marked pending.`
+    : 'Every exception is decided. Export the sheet for whoever runs payments.';
 }
 
-function compare(r) {
-  const rows = [r.invoice.row, ...new Set(r.issues.flatMap(i => i.relatedRows || []))];
-  const unique = [...new Set(rows)];
-  const money = v => R.formatCents(v);
-  const head = ['Row', 'Vendor', 'Number', 'Date', 'Lines', 'Subtotal', 'Tax', 'Total'];
-  const box = el('details', {}, el('summary', {}, unique.length > 1 ? 'Compare matching invoices' : 'Show invoice figures'));
-  // Built on first open: a large duplicate group would otherwise render a table per card up front.
-  box.ontoggle = () => box.open && box.children.length === 1 && box.append(
-    el('div', { className: 'scroll', tabIndex: 0 }, el('table', {},
-      el('thead', {}, el('tr', {}, ...head.map(h => el('th', { scope: 'col' }, h)))),
-      el('tbody', {}, ...unique.map(n => {
-        const v = byRow.get(n);
-        const cells = [v.row, v.vendor, v.invoiceNumber, v.invoiceDate,
-          v.lineItems.length ? v.lineItems.map(money).join(' + ') : 'none',
-          `${v.currency} ${money(v.subtotal)}`, money(v.tax), money(v.total)];
-        return el('tr', {}, ...cells.map(c => el('td', {}, String(c))));
-      })))));
+function cellFor(value, key, circled, label, cls) {
+  const td = el('td', { className: cls || '' });
+  td.dataset.label = label;
+  if (value === '' || value == null) { td.append(el('span', { className: 'empty-val' }, 'missing')); return td; }
+  if (!circled.has(key)) { td.append(String(value)); return td; }
+  const s = svg(animate ? 'draw' : '', '0 0 100 40', LOOP);
+  s.style.setProperty('--d', `${0.35 + circleIndex++ * 0.12}s`);
+  td.append(el('span', { className: 'circ' }, String(value), s));
+  return td;
+}
+let circleIndex = 0;
+
+function markCell(r, ref) {
+  const td = el('td', { className: 'cell-mark' });
+  td.dataset.label = 'Mark';
+  const d = decisions[r.invoice.row]?.status;
+  if (!r.issues.length) {
+    td.append(svg('mark', '0 0 26 22', TICK, { fill: 'none', stroke: '#2C7A4B', 'stroke-width': '2.4', 'stroke-linecap': 'round', 'stroke-linejoin': 'round' }), el('span', { className: 'sr' }, 'Checked, no problem'));
+  } else if (d === 'approved') {
+    td.append(svg('mark tickdraw', '0 0 26 22', TICK, { fill: 'none', stroke: '#2C7A4B', 'stroke-width': '2.4', 'stroke-linecap': 'round', 'stroke-linejoin': 'round' }), el('span', { className: 'initials' }, decisions[r.invoice.row].by || 'ok'), el('span', { className: 'status-word' }, 'Approved'));
+  } else if (d === 'rejected') {
+    td.append(el('span', { className: 'noteref', 'aria-hidden': 'true' }, ref), el('span', { className: 'status-word' }, 'Held'));
+  } else {
+    td.append(el('span', { className: 'noteref' }, ref), el('span', { className: 'status-word', style: 'color:var(--red)' }, 'See note'));
+  }
+  return td;
+}
+
+function tieOut(r) {
+  const rows = [...new Set([r.invoice.row, ...r.issues.flatMap(i => i.relatedRows || [])])];
+  const box = el('details', { className: 'tie' }, el('summary', {}, rows.length > 1 ? `Tie out against row ${rows.slice(1).join(', ')}` : 'Show the figures'));
+  // Built on first open: a large duplicate group would otherwise render a table per row up front.
+  box.dataset.row = r.invoice.row;
+  box.ontoggle = () => box.open && box.children.length === 1 && box.append(el('div', { className: 'scroll', tabIndex: 0 }, (() => {
+    const inv = rows.map(n => byRow.get(n));
+    const cols = [['Ref', v => v.row], ['Vendor', v => v.vendor], ['Invoice no.', v => v.invoiceNumber], ['Date', v => v.invoiceDate],
+      ['Line items', v => v.lineItems.length ? v.lineItems.map(money).join(' + ') : 'none'],
+      ['Subtotal', v => money(v.subtotal)], ['Tax', v => money(v.tax)], ['Total', v => `${v.currency} ${money(v.total)}`]];
+    const differs = (f) => inv.length > 1 && new Set(inv.map(v => String(f(v)))).size > 1;
+    return el('table', {},
+      el('thead', {}, el('tr', {}, ...cols.map(([h]) => el('th', { scope: 'col' }, h)))),
+      el('tbody', {}, ...inv.map(v => el('tr', {}, ...cols.map(([h, f], i) => el('td', { className: i && differs(f) ? 'diff' : '' }, String(f(v))))))));
+  })()));
   return box;
 }
 
-function card(r) {
-  const v = r.invoice, flagged = r.issues.length;
-  const node = el('article', { className: !flagged ? 'clean' : r.issues.some(i => i.severity === 'high') ? 'high' : '' },
-    el('div', { className: 'head' },
-      el('h3', {}, `${v.vendor || '(no vendor)'} · ${v.invoiceNumber || '(no number)'}`),
-      el('span', { className: 'num' }, `${v.currency} ${R.formatCents(v.total)}`)),
-    el('p', { className: 'muted' }, `Row ${v.row} · ${v.invoiceDate || 'no date'}`));
-  if (!flagged) { node.append(el('p', {}, 'No problems found by these checks.'), compare(r)); return node; }
-
-  node.append(el('ul', {}, ...r.issues.map(i => el('li', {},
-    el('span', { className: `sev ${i.severity}` }, i.severity === 'high' ? 'High: ' : 'Check: '), i.message))), compare(r));
-
+function noteRow(r, ref) {
+  const v = r.invoice;
   const saved = () => decisions[v.row] || {};
-  const note = el('input', { type: 'text', maxLength: 300, value: saved().note || '' });
+  const note = el('input', { type: 'text', maxLength: 300, value: saved().note || '', id: `note-${v.row}`, name: `note-${v.row}`, autocomplete: 'off' });
   note.oninput = () => { decisions[v.row] = { ...saved(), note: note.value }; };
-  const buttons = [['approved', 'Approve payment'], ['rejected', 'Reject / hold']].map(([status, text]) => {
-    const b = el('button', { type: 'button' }, text);
+  const buttons = [['approved', 'Approve payment', 'approve'], ['rejected', 'Hold', 'hold']].map(([status, text, cls]) => {
+    const b = el('button', { type: 'button', className: `btn small ${cls}` }, text);
     b.setAttribute('aria-pressed', String(saved().status === status));
     b.onclick = () => {
       // Pressing the active choice again undoes it.
-      decisions[v.row] = { ...saved(), status: saved().status === status ? undefined : status };
-      buttons.forEach((x, i) => x.setAttribute('aria-pressed', String(decisions[v.row].status === ['approved', 'rejected'][i])));
-      renderStats();
+      const next = saved().status === status ? undefined : status;
+      decisions[v.row] = { ...saved(), status: next, by: next === 'approved' ? initials() : undefined };
+      animate = false;
+      render(v.row, cls);
     };
     return b;
   });
-  node.append(el('label', { className: 'note' }, 'Reviewer note', note), el('div', { className: 'bar' }, ...buttons));
-  return node;
+  const sevWord = r.issues.some(i => i.severity === 'high') ? ['high', 'Stop'] : ['medium', 'Check'];
+  const h = el('h3', { id: `note-h-${v.row}` }, el('span', { className: 'noteref' }, ref), `${v.vendor || 'No vendor'}, ${v.invoiceNumber || 'no number'}`, el('span', { className: `sev ${sevWord[0]}` }, sevWord[1]));
+  const grid = el('div', { className: 'note-grid' },
+    el('div', {}, h, el('ul', {}, ...r.issues.map(i => el('li', {}, i.message))), tieOut(r)),
+    el('div', { className: 'decide' }, el('label', { htmlFor: note.id }, 'Reviewer note'), note, el('div', { className: 'row', role: 'group', 'aria-labelledby': h.id }, ...buttons)));
+  const td = el('td', { colSpan: 9 }, grid);
+  return el('tr', { className: 'note' }, td);
 }
 
-function renderList() {
-  const shown = data.results.filter(FILTERS.find(f => f[0] === filter)[2]);
-  $('list').replaceChildren(...(shown.length ? shown.map(card) : [el('p', { className: 'muted' }, 'No invoices in this view.')]));
+function renderRows(focusRow, focusCls) {
+  circleIndex = 0;
+  const open = new Set([...$('rows').querySelectorAll('details.tie[open]')].map(d => d.dataset.row));
+  const test = FILTERS.find(f => f[0] === filter)[2];
+  let n = 0;
+  const out = [];
+  for (const r of data.results) {
+    const ref = r.issues.length ? String.fromCharCode(65 + (n++ % 26)) : '';
+    if (!test(r)) continue;
+    const v = r.invoice;
+    const circled = new Set(r.issues.flatMap(i => CIRCLE[i.code] || []));
+    const st = decisions[v.row]?.status;
+    const tr = el('tr', { className: `entry ${st === 'approved' ? 'approved' : st === 'rejected' ? 'held' : ''}` },
+      el('td', { className: 'ref' }, `R${v.row}`),
+      cellFor(v.vendor, 'vendor', circled, 'Vendor', 'vendor'),
+      cellFor(v.invoiceNumber, 'number', circled, 'Invoice no.'),
+      cellFor(v.invoiceDate, 'date', circled, 'Date'),
+      cellFor(v.lineItems.length ? v.lineItems.map(money).join(' + ') : 'none', 'lines', circled, 'Line items', 'lines'),
+      cellFor(money(v.subtotal), 'subtotal', circled, 'Subtotal', 'num'),
+      cellFor(money(v.tax), 'tax', circled, 'Tax', 'num'),
+      cellFor(`${v.currency || '???'} ${money(v.total)}`, 'total', circled, 'Total', 'num'),
+      markCell(r, ref));
+    out.push(tr);
+    if (r.issues.length) out.push(noteRow(r, ref));
+  }
+  if (!out.length) out.push(el('tr', {}, el('td', { colSpan: 9 }, 'No invoices in this view.')));
+  $('rows').replaceChildren(...out);
+  $('rows').querySelectorAll('details.tie').forEach(d => { if (open.has(d.dataset.row)) d.open = true; });
+  if (focusRow) $('rows').querySelector(`#note-${focusRow}`)?.closest('tr').querySelector(`.${focusCls}`)?.focus();
 }
 
-function render() {
+function render(focusRow, focusCls) {
   $('filters').replaceChildren(...FILTERS.map(([id, text, test]) => {
     const b = el('button', { type: 'button' }, `${text} (${data.results.filter(test).length})`);
     b.setAttribute('aria-pressed', String(id === filter));
-    b.onclick = () => { filter = id; render(); $('filters').querySelector('[aria-pressed="true"]').focus(); };
+    b.onclick = () => { filter = id; animate = false; render(); $('filters').querySelector('[aria-pressed="true"]').focus(); };
     return b;
   }));
   renderStats();
-  renderList();
+  renderRows(focusRow, focusCls);
 }
 
 function download(name, text) {
@@ -198,22 +481,27 @@ function download(name, text) {
   setTimeout(() => URL.revokeObjectURL(a.href), 1000);
 }
 
+$('go').onclick = e => {
+  e.preventDefault();
+  filter = data.summary.flagged ? 'flagged' : 'all'; animate = false; render();
+  $('ledger').scrollIntoView({ block: 'start' });
+  ($('rows').querySelector('.note .btn') || $('ledger')).focus({ preventScroll: true });
+};
 $('file').onchange = async e => {
   const file = e.target.files[0];
   e.target.value = '';
   if (!file) return;
-  // shortcut: 1 MB cap because every card is rendered at once; paginate before raising it.
-  if (file.size > 1e6) { $('problems').hidden = false; $('problems').textContent = 'File is larger than 1 MB. This demo checks small files only.'; return; }
+  // shortcut: 1 MB cap because every row is rendered at once; paginate before raising it.
+  if (file.size > 1e6) { $('problems').hidden = false; $('problems').textContent = 'That file is larger than 1 MB. This demo checks small files only.'; return; }
   const text = await file.text();
-  if (mayDiscard()) load(text, file.name);
+  if (mayDiscard()) { filter = 'all'; load(text, file.name, file.name); $('ledger').scrollIntoView({ block: 'start' }); }
 };
-$('sample').onclick = () => mayDiscard() && load(R.SAMPLE_CSV, 'sample data (12 fictional invoices)');
 $('template').onclick = () => download('sample-invoices.csv', R.SAMPLE_CSV);
-$('export').onclick = () => download('invoice-exceptions.csv', R.toReportCSV(data.results, decisions));
+$('export').onclick = () => download('invoice-exceptions.csv', R.toReportCSV(data.results, Object.fromEntries(Object.entries(decisions).map(([k, d]) => [k, { ...d, note: [d.status === 'approved' ? `approved by ${d.by || 'ok'}` : '', d.note || ''].filter(Boolean).join('; ') }]))));
 // Decisions live in memory only, so warn before they are lost.
-addEventListener('beforeunload', e => { if (Object.keys(decisions).length) e.preventDefault(); });
+addEventListener('beforeunload', e => { if (hasWork()) e.preventDefault(); });
 
-load(R.SAMPLE_CSV, 'sample data (12 fictional invoices)');
+load(R.SAMPLE_CSV, 'Sample data', 'Fictional sample, 12 bills');
 </script>
 </body>
 </html>

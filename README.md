@@ -24,9 +24,9 @@ Amounts are handled as integer cents, so rounding never creates or hides a misma
 ## Try it
 
 1. Open the live demo. It loads 12 fictional invoices: 5 are flagged, and USD 254.40 is at risk.
-2. Open **Compare matching invoices** on a flagged card to see the rows side by side.
-3. Click **Approve payment** or **Reject / hold**, and add a note.
-4. Click **Export exception report** to download the decisions as CSV.
+2. Type your initials in **Reviewed by**. Each exception is circled in red where it fails. Open **Tie out against row N** to see the matching invoices side by side.
+3. Click **Approve payment** or **Hold**, and add a note. Approvals carry your initials.
+4. Click **Export reviewed sheet (CSV)** to download the flagged bills with your decisions.
 5. To check your own file, click **Download sample CSV**, replace the rows, then use **Check your own CSV**.
 
 CSV columns: `vendor,invoice_number,invoice_date,currency,line_items,subtotal,tax,total`. Separate line item amounts with `;`.
@@ -47,7 +47,7 @@ node --test
 
 - `rules.js` - the CSV parser, the checks and the report export. It works in the browser and in Node.
 - `rules.test.js` - tests for every check, CSV edge cases and report escaping.
-- `index.html` - the review screen.
+- `index.html` - the review sheet. The design system is in `DESIGN.md` and the product brief is in `PRODUCT.md`.
 
 ## For a real business
 

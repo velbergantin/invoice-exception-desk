@@ -1,3 +1,5 @@
 .env
 .tmp/
 graphify-out/
+.impeccable/round1.json
+.impeccable/brief-body.md
