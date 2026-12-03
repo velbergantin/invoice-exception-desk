@@ -101,17 +101,69 @@
     return value.toLowerCase().replace(/[\p{P}\s]/gu, '');
   }
 
+  function normalizeVendor(vendor) {
+    const words = vendor.toLowerCase()
+      .replace(/\b(?:[a-z]\.)+[a-z]\b/g, abbreviation => abbreviation.replace(/\./g, ''))
+      .replace(/\p{P}/gu, ' ')
+      .trim();
+    return normalize(words.replace(/(?:\s+(?:inc|llc|ltd|co|corp|company|gmbh))+$/, ''));
+  }
+
+  function nearNumberKey(numberKey) {
+    return numberKey.replace(/\d+/g, digits => digits.replace(/^0+(?=\d)/, ''));
+  }
+
+  function* transposedNumberKeys(numberKey) {
+    const characters = Array.from(numberKey);
+    for (let index = 0; index < characters.length - 1; index++) {
+      const first = characters[index];
+      const second = characters[index + 1];
+      if (first === second) continue;
+      characters[index] = second;
+      characters[index + 1] = first;
+      yield characters.join('');
+      characters[index] = first;
+      characters[index + 1] = second;
+    }
+  }
+
+  function indexEntry(index, key, entry) {
+    const entries = index.get(key);
+    if (entries) entries.push(entry);
+    else index.set(key, [entry]);
+  }
+
+  function nearDuplicateRows(group, numberKey, nearKey, invoiceDate) {
+    const candidates = new Set(group.byCanonicalNumber.get(nearKey));
+    // A swap preserves the digit sum, so the numeric parts cannot differ by exactly one.
+    for (const variant of transposedNumberKeys(numberKey)) {
+      const entries = group.byNumber.get(variant);
+      if (entries) for (const entry of entries) candidates.add(entry);
+    }
+    return [...candidates]
+      .filter(entry => entry.numberKey !== numberKey && entry.invoiceDate !== invoiceDate)
+      .sort((first, second) => first.position - second.position)
+      .map(entry => entry.row);
+  }
+
   function analyze(invoices) {
     const summary = { total: invoices.length, flagged: 0, clean: 0, duplicates: 0, mathErrors: 0, atRisk: {} };
     const risk = new Map();
     const byNumber = new Map();
-    const byDate = new Map();
-    const results = invoices.map(invoice => {
+    const byAmount = new Map();
+    const results = invoices.map((invoice, position) => {
       const { row, vendor, invoiceNumber, invoiceDate, currency, lineItems, subtotal, tax, total } = invoice;
       const issues = [];
       const add = (code, severity, message, relatedRows = []) => issues.push({ code, severity, message, relatedRows });
-      const vendorKey = normalize(vendor);
+      const vendorKey = normalizeVendor(vendor);
       const numberKey = normalize(invoiceNumber);
+      const expectedTotal = BigInt(subtotal) + BigInt(tax);
+      const enteredTotal = BigInt(total);
+      const difference = expectedTotal - enteredTotal;
+      const creditNote = expectedTotal < 0n && enteredTotal < 0n;
+      if (creditNote) {
+        add('CREDIT_NOTE', 'low', 'Credit note for -' + formatCents(-total) + ' ' + currency.trim() + '. Check it is linked to an original invoice.');
+      }
       const missing = [[vendorKey, 'vendor'], [numberKey, 'invoice number'],
         [invoiceDate.trim(), 'invoice date'], [currency.trim(), 'currency']]
         .filter(([value]) => !value).map(([, label]) => label);
@@ -119,35 +171,44 @@
       if (missing.length) {
         add('MISSING_FIELD', 'medium', 'Row ' + row + ' is missing ' + missing.join(', ') + '.');
       } else {
-        const numberGroup = JSON.stringify([vendorKey, numberKey]);
-        const dateGroup = JSON.stringify([vendorKey, currency, total, invoiceDate]);
+        const numberGroup = JSON.stringify([vendorKey, numberKey, creditNote]);
+        const amountGroup = JSON.stringify([vendorKey, currency, total]);
         const previousNumbers = byNumber.get(numberGroup) || [];
-        const previousDates = byDate.get(dateGroup) || [];
+        let group = byAmount.get(amountGroup);
+        if (!group) {
+          group = { byDate: new Map(), byNumber: new Map(), byCanonicalNumber: new Map() };
+          byAmount.set(amountGroup, group);
+        }
         const sameAmount = entry => entry.currency === currency && entry.total === total;
         const duplicates = previousNumbers.filter(sameAmount).map(entry => entry.row);
-        const reused = previousNumbers.filter(entry => !sameAmount(entry)).map(entry => entry.row);
-        const likely = previousDates.filter(entry => entry.numberKey !== numberKey).map(entry => entry.row);
+        const reused = creditNote ? [] : previousNumbers.filter(entry => !sameAmount(entry)).map(entry => entry.row);
+        const nearKey = nearNumberKey(numberKey);
+        const previousOnDate = group.byDate.get(invoiceDate) || [];
+        const likely = previousOnDate.filter(entry => entry.numberKey !== numberKey).map(entry => entry.row);
+        const near = nearDuplicateRows(group, numberKey, nearKey, invoiceDate);
         if (duplicates.length) add('DUPLICATE', 'high', 'This invoice matches row(s) ' + duplicates.join(', ') + '.', duplicates);
         if (reused.length) add('NUMBER_REUSED', 'high', 'The invoice number was used with a different total or currency in row(s) ' + reused.join(', ') + '.', reused);
         if (likely.length) add('LIKELY_DUPLICATE', 'medium', 'The date and total match row(s) ' + likely.join(', ') + ', which used a different invoice number.', likely);
-        if (duplicates.length || reused.length || likely.length) summary.duplicates++;
-        fullRisk = Boolean(duplicates.length || likely.length);
+        if (near.length) add('NEAR_DUPLICATE_NUMBER', 'medium', 'The invoice number is similar to row(s) ' + near.join(', ') + ' for the same total and currency.', near);
+        fullRisk = Boolean(duplicates.length || likely.length || near.length);
+        if (fullRisk || reused.length) summary.duplicates++;
         previousNumbers.push(invoice);
-        previousDates.push({ row, numberKey });
         byNumber.set(numberGroup, previousNumbers);
-        byDate.set(dateGroup, previousDates);
+        const entry = { row, numberKey, invoiceDate, position };
+        indexEntry(group.byDate, invoiceDate, entry);
+        indexEntry(group.byNumber, numberKey, entry);
+        indexEntry(group.byCanonicalNumber, nearKey, entry);
       }
 
       const lineSum = lineItems.reduce((sum, cents) => sum + BigInt(cents), 0n);
-      const expectedTotal = BigInt(subtotal) + BigInt(tax);
-      const difference = expectedTotal - BigInt(total);
       const linesMismatch = lineItems.length > 0 && lineSum !== BigInt(subtotal);
       if (linesMismatch) add('LINES_MISMATCH', 'medium', 'Line items add up to ' + formatCents(lineSum) + ', but the subtotal is ' + formatCents(subtotal) + '.');
       if (difference) add('TOTAL_MISMATCH', 'high', 'Subtotal plus tax is ' + formatCents(expectedTotal) + ', but the total is ' + formatCents(total) + '.');
       if (linesMismatch || difference) summary.mathErrors++;
       if (issues.length) summary.flagged++;
-      const exposure = fullRisk ? BigInt(total) : difference < 0n ? -difference : difference;
-      if (exposure) risk.set(currency, (risk.get(currency) || 0n) + exposure);
+      const mismatchExposure = difference < 0n ? -difference : difference;
+      const exposure = fullRisk && expectedTotal > 0n && enteredTotal > 0n ? enteredTotal : mismatchExposure;
+      if (!creditNote && exposure) risk.set(currency, (risk.get(currency) || 0n) + exposure);
       return { invoice, issues };
     });
     summary.clean = summary.total - summary.flagged;

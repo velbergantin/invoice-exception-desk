@@ -133,6 +133,7 @@ tr.note > td { padding: 14px 16px 18px 3.5rem; background: var(--paper); border-
 .sev { white-space: nowrap; flex: none; font-size: 11px; font-weight: 700; letter-spacing: .08em; text-transform: uppercase; padding: 2px 6px; border: 1.5px solid currentColor; border-radius: 2px; }
 .sev.high { color: var(--red); }
 .sev.medium { color: #8A5A00; }
+.sev.low { color: var(--ink-soft); }
 .decide label { display: block; font-size: 12px; font-weight: 600; letter-spacing: .06em; text-transform: uppercase; color: var(--ink-soft); margin-bottom: 4px; }
 .decide input { width: 100%; font: 1.35rem/1.2 var(--pencil); color: var(--ink); min-height: 44px; border: 0; border-bottom: 1.5px solid var(--rule-strong); background: transparent; padding: 4px 2px; }
 .decide .row { display: flex; gap: 8px; margin-top: 10px; flex-wrap: wrap; }
@@ -262,7 +263,9 @@ button, .btn, a, input { touch-action: manipulation; -webkit-tap-highlight-color
       <button class="btn primary" id="export" type="button">Export reviewed sheet (CSV)</button>
     </div>
     <div>
-      <h2>On your own bills</h2>
+      <h2>Free bill audit on your own bills</h2>
+      <p>Send one month of bills (client codes instead of names are fine). Within 48 hours you get the exception list back, with the money at risk.</p>
+      <p><a class="btn primary" href="https://www.upwork.com/freelancers/~018878ad6ed8f403ed" target="_blank" rel="noopener">Ask for a free bill audit</a></p>
       <ol>
         <li>Start read-only. Take one month of bills from your accounting export, Google Sheet or inbox.</li>
         <li>Run the same checks. You see every exception and the money involved before anything changes.</li>
@@ -273,7 +276,7 @@ button, .btn, a, input { touch-action: manipulation; -webkit-tap-highlight-color
 
   <footer>
     <span>Demo with fictional data. Files are read in your browser and never uploaded. Not connected to any accounting system.</span>
-    <span>Built by <a translate="no" href="https://github.com/velbergantin">velbergantin</a> · <a href="https://github.com/velbergantin/invoice-exception-desk">Source</a></span>
+    <span>Part of Close Check: this tool checks the bills, <a href="https://velbergantin.github.io/tie-out/">Tie-Out</a> ties the payments. · <a translate="no" href="https://github.com/velbergantin">velbergantin</a> · <a href="https://github.com/velbergantin/invoice-exception-desk">Source</a></span>
   </footer>
 </div>
 
@@ -303,8 +306,9 @@ function svg(cls, viewBox, d, extra = {}) {
 const LOOP = 'M8 22 C6 6 60 2 93 10 C103 15 99 33 68 37 C38 41 4 36 3 21 C2 13 20 7 36 5';
 const TICK = 'M3 12l6 6L23 4';
 
-const DUPES = ['DUPLICATE', 'NUMBER_REUSED', 'LIKELY_DUPLICATE'];
+const DUPES = ['DUPLICATE', 'NUMBER_REUSED', 'LIKELY_DUPLICATE', 'NEAR_DUPLICATE_NUMBER'];
 const MATH = ['LINES_MISMATCH', 'TOTAL_MISMATCH'];
+const creditOnly = r => r.issues.length > 0 && r.issues.every(i => i.code === 'CREDIT_NOTE');
 const has = (r, codes) => r.issues.some(i => codes.includes(i.code));
 const FILTERS = [
   ['all', 'All', () => true],
@@ -313,7 +317,7 @@ const FILTERS = [
   ['math', 'Totals', r => has(r, MATH)],
 ];
 // Which figure the red pencil circles for each check.
-const CIRCLE = { DUPLICATE: ['number'], NUMBER_REUSED: ['number', 'total'], LIKELY_DUPLICATE: ['date', 'total'], TOTAL_MISMATCH: ['total'], LINES_MISMATCH: ['subtotal'] };
+const CIRCLE = { DUPLICATE: ['number'], NUMBER_REUSED: ['number', 'total'], LIKELY_DUPLICATE: ['date', 'total'], NEAR_DUPLICATE_NUMBER: ['number'], CREDIT_NOTE: ['total'], TOTAL_MISMATCH: ['total'], LINES_MISMATCH: ['subtotal'] };
 let data, byRow, decisions = {}, filter = 'all', animate = true;
 
 const money = v => R.formatCents(v);
@@ -381,7 +385,7 @@ function markCell(r, ref) {
   if (!r.issues.length) {
     td.append(svg('mark', '0 0 26 22', TICK, { fill: 'none', stroke: '#2C7A4B', 'stroke-width': '2.4', 'stroke-linecap': 'round', 'stroke-linejoin': 'round' }), el('span', { className: 'sr' }, 'Checked, no problem'));
   } else if (d === 'approved') {
-    td.append(svg('mark tickdraw', '0 0 26 22', TICK, { fill: 'none', stroke: '#2C7A4B', 'stroke-width': '2.4', 'stroke-linecap': 'round', 'stroke-linejoin': 'round' }), el('span', { className: 'initials' }, decisions[r.invoice.row].by || 'ok'), el('span', { className: 'status-word' }, 'Approved'));
+    td.append(svg('mark tickdraw', '0 0 26 22', TICK, { fill: 'none', stroke: '#2C7A4B', 'stroke-width': '2.4', 'stroke-linecap': 'round', 'stroke-linejoin': 'round' }), el('span', { className: 'initials' }, decisions[r.invoice.row].by || 'ok'), el('span', { className: 'status-word' }, creditOnly(r) ? 'Credit checked' : 'Approved'));
   } else if (d === 'rejected') {
     td.append(el('span', { className: 'noteref', 'aria-hidden': 'true' }, ref), el('span', { className: 'status-word' }, 'Held'));
   } else {
@@ -413,7 +417,7 @@ function noteRow(r, ref) {
   const saved = () => decisions[v.row] || {};
   const note = el('input', { type: 'text', maxLength: 300, value: saved().note || '', id: `note-${v.row}`, name: `note-${v.row}`, autocomplete: 'off' });
   note.oninput = () => { decisions[v.row] = { ...saved(), note: note.value }; };
-  const buttons = [['approved', 'Approve payment', 'approve'], ['rejected', 'Hold', 'hold']].map(([status, text, cls]) => {
+  const buttons = [['approved', creditOnly(r) ? 'Credit checked' : 'Approve payment', 'approve'], ['rejected', 'Hold', 'hold']].map(([status, text, cls]) => {
     const b = el('button', { type: 'button', className: `btn small ${cls}` }, text);
     b.setAttribute('aria-pressed', String(saved().status === status));
     b.onclick = () => {
@@ -425,7 +429,7 @@ function noteRow(r, ref) {
     };
     return b;
   });
-  const sevWord = r.issues.some(i => i.severity === 'high') ? ['high', 'Stop'] : ['medium', 'Check'];
+  const sevWord = r.issues.some(i => i.severity === 'high') ? ['high', 'Stop'] : r.issues.every(i => i.severity === 'low') ? ['low', 'Note'] : ['medium', 'Check'];
   const h = el('h3', { id: `note-h-${v.row}` }, el('span', { className: 'noteref' }, ref), `${v.vendor || 'No vendor'}, ${v.invoiceNumber || 'no number'}`, el('span', { className: `sev ${sevWord[0]}` }, sevWord[1]));
   const grid = el('div', { className: 'note-grid' },
     el('div', {}, h, el('ul', {}, ...r.issues.map(i => el('li', {}, i.message)))),
@@ -499,7 +503,7 @@ $('file').onchange = async e => {
   if (mayDiscard()) { filter = 'all'; load(text, file.name, file.name); $('ledger').scrollIntoView({ block: 'start' }); }
 };
 $('template').onclick = () => download('sample-invoices.csv', R.SAMPLE_CSV);
-$('export').onclick = () => download('invoice-exceptions.csv', R.toReportCSV(data.results, Object.fromEntries(Object.entries(decisions).map(([k, d]) => [k, { ...d, note: [d.status === 'approved' ? `approved by ${d.by || 'ok'}` : '', d.note || ''].filter(Boolean).join('; ') }]))));
+$('export').onclick = () => download('invoice-exceptions.csv', R.toReportCSV(data.results, Object.fromEntries(Object.entries(decisions).map(([k, d]) => { const credit = creditOnly(data.results.find(x => x.invoice.row === Number(k)) || { issues: [] }); return [k, { ...d, status: credit && d.status === 'approved' ? 'credit_checked' : d.status, note: [d.status === 'approved' ? `${credit ? 'credit checked' : 'approved'} by ${d.by || 'ok'}` : '', d.note || ''].filter(Boolean).join('; ') }]; }))));
 // Decisions live in memory only, so warn before they are lost.
 addEventListener('beforeunload', e => { if (hasWork()) e.preventDefault(); });
 

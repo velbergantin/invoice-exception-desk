@@ -70,6 +70,190 @@ test('omits missing fields from matching and counts overlapping risk once', () =
   });
 });
 
+test('credit notes parse as signed cents and are distinct from the original invoices', () => {
+  const { invoices, errors } = parseCSV([header,
+    'A,INV-1,d,USD,50,50,5,55',
+    'A,INV-2,d,USD,100,100,10,110',
+    'A,INV-1,d,USD,-50,-50,-5,-55',
+    'A,CN-2,d,USD,-100,-100,-10,-110',
+    'A,INV-1,e,USD,-30,-30,-3,-33',
+  ].join('\n'));
+  assert.deepEqual(errors, []);
+  const { lineItems, subtotal, tax, total } = invoices[2];
+  assert.deepEqual({ lineItems, subtotal, tax, total }, {
+    lineItems: [-5000], subtotal: -5000, tax: -500, total: -5500,
+  });
+
+  const { results, summary } = analyze(invoices);
+  assert.deepEqual(results.map(({ issues }) => issues.map(issue => issue.code)), [
+    [], [], ['CREDIT_NOTE'], ['CREDIT_NOTE'], ['CREDIT_NOTE'],
+  ]);
+  assert.deepEqual(results[2].issues[0], {
+    code: 'CREDIT_NOTE',
+    severity: 'low',
+    message: 'Credit note for -55.00 USD. Check it is linked to an original invoice.',
+    relatedRows: [],
+  });
+  assert.equal(summary.duplicates, 0);
+  assert.deepEqual(summary.atRisk, {});
+});
+
+test('identical credit notes are duplicates and credit notes never add exposure', () => {
+  const { invoices } = parseCSV([header,
+    'A,CN-1,d,USD,-50,-50,-5,-55',
+    'A,CN-1,e,USD,-50,-50,-5,-55',
+    'A,CN-9,f,USD,-80,-80,-8,-89',
+  ].join('\n'));
+  const { results, summary } = analyze(invoices);
+  assert.deepEqual(results[1].issues.map(({ code, severity, relatedRows }) => [code, severity, relatedRows]), [
+    ['CREDIT_NOTE', 'low', []], ['DUPLICATE', 'high', [2]],
+  ]);
+  assert.deepEqual(results[2].issues.map(issue => issue.code), ['CREDIT_NOTE', 'TOTAL_MISMATCH']);
+  assert.equal(summary.duplicates, 1);
+  assert.deepEqual(summary.atRisk, {});
+});
+
+test('opposite signs flag the full total difference without treating the row as a credit note', () => {
+  const { invoices } = parseCSV([header,
+    'A,INV-1,d,USD,100,100,10,-110',
+    'A,INV-2,d,EUR,-100,-100,-10,110',
+    'A,INV-2,e,EUR,-100,-100,-10,110',
+  ].join('\n'));
+  const { results, summary } = analyze(invoices);
+  assert.deepEqual(results.map(({ issues }) => issues.map(issue => issue.code)), [
+    ['TOTAL_MISMATCH'], ['TOTAL_MISMATCH'], ['DUPLICATE', 'TOTAL_MISMATCH'],
+  ]);
+  assert.deepEqual(summary.atRisk, { USD: 22000, EUR: 44000 });
+  assert.equal(formatCents(summary.atRisk.USD), '220.00');
+});
+
+test('leading zeros trigger a near duplicate and exact matching takes precedence per pair', () => {
+  const { invoices } = parseCSV([header,
+    'A,INV-001,d,USD,55,55,0,55',
+    'A,INV-0001,e,USD,55,55,0,55',
+    'A,inv 001,f,USD,55,55,0,55',
+  ].join('\n'));
+  const { results, summary } = analyze(invoices);
+  assert.deepEqual(results.map(({ issues }) =>
+    issues.map(({ code, severity, relatedRows }) => [code, severity, relatedRows])), [
+    [],
+    [['NEAR_DUPLICATE_NUMBER', 'medium', [2]]],
+    [['DUPLICATE', 'high', [2]], ['NEAR_DUPLICATE_NUMBER', 'medium', [3]]],
+  ]);
+  assert.equal(summary.duplicates, 2);
+  assert.deepEqual(summary.atRisk, { USD: 11000 });
+});
+
+test('adjacent transpositions trigger a near duplicate across dates', () => {
+  const { invoices } = parseCSV([header,
+    'A,INV-1023,d,USD,55,55,0,55',
+    'A,INV-1032,e,USD,55,55,0,55',
+    'A,INV-1032,d,USD,55,55,0,55',
+  ].join('\n'));
+  const { results, summary } = analyze(invoices);
+  assert.deepEqual(results.map(({ issues }) =>
+    issues.map(({ code, relatedRows }) => [code, relatedRows])), [
+    [],
+    [['NEAR_DUPLICATE_NUMBER', [2]]],
+    [['DUPLICATE', [3]], ['LIKELY_DUPLICATE', [2]]],
+  ]);
+  assert.equal(summary.duplicates, 2);
+});
+
+test('single-character substitutions, insertions, and deletions do not trigger near duplicates', () => {
+  for (const number of ['INV-9623', 'INV-0523', 'INV-95234', 'INV-923']) {
+    const { invoices } = parseCSV([header,
+      'A,INV-9523,d,USD,55,55,0,55',
+      'A,' + number + ',e,USD,55,55,0,55',
+    ].join('\n'));
+    const { results } = analyze(invoices);
+    assert.deepEqual(results[1].issues, [], number);
+  }
+});
+
+test('fixed-price sequential invoice numbers stay clean', () => {
+  const { invoices } = parseCSV([header,
+    'A,INV-1001,d,USD,55,55,0,55',
+    'A,INV-1002,e,USD,55,55,0,55',
+    'A,INV-1003,f,USD,55,55,0,55',
+    'A,INV-1004,g,USD,55,55,0,55',
+  ].join('\n'));
+  const { results, summary } = analyze(invoices);
+  assert.ok(results.every(({ issues }) => issues.length === 0));
+  assert.equal(summary.clean, 4);
+});
+
+test('similar numbers with different vendors, currencies, or totals do not match', () => {
+  for (const number of ['INV-01023', 'INV-1032']) {
+    const variants = [
+      `B,${number},e,USD,55,55,0,55`,
+      `A,${number},f,EUR,55,55,0,55`,
+      `A,${number},g,USD,60,60,0,60`,
+    ];
+    for (const variant of variants) {
+      const { invoices } = parseCSV([header, 'A,INV-1023,d,USD,55,55,0,55', variant].join('\n'));
+      const { results, summary } = analyze(invoices);
+      assert.deepEqual(results[1].issues, [], variant);
+      assert.equal(summary.duplicates, 0);
+    }
+  }
+});
+
+test('vendor grouping ignores trailing legal suffixes', () => {
+  const { invoices } = parseCSV([header,
+    'Acme Supplies LLC,A-1,d,USD,55,55,0,55',
+    '"ACME Supplies, Inc.",A-1,e,USD,55,55,0,55',
+    'Acme Supplies GmbH,A-01,f,USD,55,55,0,55',
+    'Acme Suppliesllc,A-1,g,USD,55,55,0,55',
+  ].join('\n'));
+  const { results, summary } = analyze(invoices);
+  assert.deepEqual(results.map(({ issues }) =>
+    issues.map(({ code, relatedRows }) => [code, relatedRows])), [
+    [],
+    [['DUPLICATE', [2]]],
+    [['NEAR_DUPLICATE_NUMBER', [2, 3]]],
+    [],
+  ]);
+  assert.equal(summary.duplicates, 2);
+});
+
+test('punctuated and plain legal suffixes group under the same vendor name', () => {
+  const { invoices } = parseCSV([header,
+    'Acme LLC,A-1,d,USD,55,55,0,55',
+    'Acme L.L.C.,A-1,e,USD,55,55,0,55',
+    '"Acme, Inc.",A-1,f,USD,55,55,0,55',
+    'ACME Inc,A-1,g,USD,55,55,0,55',
+    'Acme-Ltd Co.,A-1,h,USD,55,55,0,55',
+    'Acme Corp Company.,A-1,i,USD,55,55,0,55',
+  ].join('\n'));
+  const { results } = analyze(invoices);
+  assert.deepEqual(results.map(({ issues }) => issues.map(({ code, relatedRows }) => [code, relatedRows])), [
+    [],
+    [['DUPLICATE', [2]]],
+    [['DUPLICATE', [2, 3]]],
+    [['DUPLICATE', [2, 3, 4]]],
+    [['DUPLICATE', [2, 3, 4, 5]]],
+    [['DUPLICATE', [2, 3, 4, 5, 6]]],
+  ]);
+});
+
+test('analyzes 10,000 sequential fixed-price invoices in under two seconds', t => {
+  const rows = Array.from({ length: 10000 }, (_, index) => {
+    const date = new Date(Date.UTC(2000, 0, index + 1)).toISOString().slice(0, 10);
+    return `Acme LLC,INV-${10000 + index},${date},USD,55,55,0,55`;
+  });
+  const { invoices, errors } = parseCSV([header, ...rows].join('\n'));
+  assert.deepEqual(errors, []);
+  assert.equal(invoices.length, 10000);
+
+  const start = performance.now();
+  const { results } = analyze(invoices);
+  const elapsed = performance.now() - start;
+  assert.equal(results.length, 10000);
+  assert.ok(elapsed < 2000, `analyze took ${elapsed.toFixed(1)} ms`);
+  t.diagnostic(`analyze took ${elapsed.toFixed(1)} ms`);
+});
+
 test('reports flagged rows only and escapes formulas, quotes, commas, and newlines', () => {
   const invoice = { row: 2, vendor: '=1+1', invoiceNumber: '+123', currency: '@USD', total: -123450 };
   const issues = [{ code: 'TOTAL_MISMATCH' }];

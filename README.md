@@ -18,6 +18,10 @@ Catch duplicate bills and wrong totals before they are paid. Rules find the prob
 | Subtotal plus tax does not equal the total | High | 300.00 + 24.00 billed as 330.00 |
 | Line items do not add up to the subtotal | Check | 115.00 + 50.00 against a 175.00 subtotal |
 | Missing vendor, number, date or currency | Check | Empty values never count as a match |
+| Near-duplicate invoice number: leading zeros (`INV-1023` / `INV-01023`) or two swapped digits, same vendor, currency and total | Check | Sequential numbers such as `INV-1001`, `INV-1002` are not flagged |
+| Credit note (negative total) | Note | Never a duplicate of the original bill; reviewer marks it "credit checked", not "approved" |
+
+Vendor names ignore case, punctuation and legal suffixes, so `Acme LLC`, `Acme L.L.C.` and `ACME, Inc.` are the same vendor.
 
 Amounts are handled as integer cents, so rounding never creates or hides a mismatch. Rows that cannot be read (a bad amount or the wrong number of columns) are listed as errors. They are never set to zero.
 
@@ -51,6 +55,6 @@ node --test
 
 ## For a real business
 
-A pilot starts read-only. It reads one month of bills from the client's accounting export, Google Sheet or inbox, then shows the exceptions found and the review time saved. Nothing is paid, edited or deleted without a person's approval. The same checks can then run on a schedule in n8n and send flagged bills to the reviewer.
+A free bill audit starts read-only. It reads one month of bills from the client's accounting export, Google Sheet or inbox, then shows the exceptions found and the review time saved. Nothing is paid, edited or deleted without a person's approval. The same checks can then run on a schedule in n8n and send flagged bills to the reviewer.
 
 Built by [velbergantin](https://github.com/velbergantin).
